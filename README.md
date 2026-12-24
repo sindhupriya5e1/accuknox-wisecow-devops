@@ -31,6 +31,8 @@ GitHub Actions (build-and-push.yml)
 - `Dockerfile`, `wisecow.sh`: application container.
 - `k8s/namespace.yaml`, `deployment.yaml`, `service.yaml`: Kubernetes workload.
 - `k8s/ingress.yaml`: HTTPS ingress example.
+- `scripts/deploy-local.sh`: deploy the GHCR image to your current kubectl context.
+- `scripts/create-self-signed-tls.sh`: create a local test certificate and Kubernetes TLS secret.
 - `.github/workflows/build-and-push.yml`: CI image build and GHCR publishing.
 - `.github/workflows/deploy.yml`: optional deployment from a self-hosted runner with cluster access.
 
@@ -52,15 +54,12 @@ The Dockerfile uses a Linux shell script with LF line endings. `.gitattributes` 
 
 Requirements: a working Kubernetes cluster and `kubectl`. For local testing, use Docker Desktop Kubernetes, Minikube, or kind.
 
-Build the image locally and load it into your local cluster when required (for example, `minikube image load wisecow:local`). Then edit `k8s/deployment.yaml` to use `wisecow:local` and `imagePullPolicy: IfNotPresent`.
+The recommended path is to publish the image with GitHub Actions, then deploy the public GHCR package. The workflow publishes `latest` on the default branch and an immutable `sha-<full-commit-sha>` tag for each push. Ensure the GHCR package is public for clusters that do not have an image pull secret.
 
-For a registry image, use the image name published by the workflow:
-`ghcr.io/<github-owner>/accuknox-wisecow-devops:<commit-sha>`.
+You can deploy the latest image using `bash scripts/deploy-local.sh`. Override the image with `IMAGE=ghcr.io/<owner>/accuknox-wisecow-devops:<tag> bash scripts/deploy-local.sh`.
 
 ```bash
-kubectl apply -f k8s/namespace.yaml
-kubectl apply -f k8s/deployment.yaml
-kubectl apply -f k8s/service.yaml
+bash scripts/deploy-local.sh
 kubectl -n wisecow rollout status deployment/wisecow
 kubectl -n wisecow get pods,svc
 ```
@@ -75,7 +74,7 @@ Open http://localhost:4499 in a browser.
 
 ## 3. Configure TLS / HTTPS
 
-An Ingress controller (such as ingress-nginx) must be installed in the cluster. Create a TLS certificate/key pair for a hostname you control. For a local demonstration, a self-signed certificate is acceptable for testing only.
+An Ingress controller (such as ingress-nginx) must be installed in the cluster. The TLS setup script creates a self-signed certificate for local testing only: Create a TLS certificate/key pair for a hostname you control. For a local demonstration, a self-signed certificate is acceptable for testing only.
 
 ```bash
 kubectl -n wisecow create secret tls wisecow-tls \
@@ -84,7 +83,7 @@ kubectl apply -f k8s/ingress.yaml
 kubectl -n wisecow get ingress
 ```
 
-The example Ingress host is `wisecow.local`. Map it to your ingress controller address in your machine's hosts file, then visit https://wisecow.local. A self-signed certificate will show a browser warning; use a trusted certificate (for example, cert-manager with Let's Encrypt) for a public production endpoint.
+The example Ingress host is `wisecow.local`. Map it to your ingress controller address in your machine's hosts file, then visit https://wisecow.local. For a local Minikube setup, run `minikube addons enable ingress` first. For Docker Desktop Kubernetes, install an ingress controller separately. A self-signed certificate will show a browser warning; use a trusted certificate (for example, cert-manager with Let's Encrypt) for a public production endpoint.
 
 Do not commit `tls.crt`, `tls.key`, Kubernetes secret manifests containing private keys, or credentials.
 
@@ -94,7 +93,7 @@ The workflow builds and pushes an image to GHCR on pushes to `main`. It uses the
 
 After the first successful workflow run, check the **Packages** section of your GitHub account. If the package is private, make it public in the package settings or configure Kubernetes imagePullSecrets for private pulls.
 
-The workflow validates shell syntax and builds the image. GitHub-hosted runners cannot reach a Kubernetes cluster running only on your laptop.
+The workflow validates shell syntax, builds and starts a container, checks that HTTP returns a non-empty Wisecow response, and then builds and publishes the image. GitHub-hosted runners cannot reach a Kubernetes cluster running only on your laptop.
 
 ## 5. Continuous deployment (optional self-hosted runner)
 
