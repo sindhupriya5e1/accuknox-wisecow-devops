@@ -1,0 +1,42 @@
+name: Deploy to Kubernetes
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "GHCR image tag to deploy (for example latest or sha-<commit>)"
+        required: true
+        default: latest
+        type: string
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  deploy:
+    name: Deploy to connected Kubernetes cluster
+    # Register a self-hosted runner with these labels and grant it kubectl access.
+    runs-on: [self-hosted, linux, x64, k8s]
+    steps:
+      - name: Checkout manifests
+        uses: actions/checkout@v4
+
+      - name: Confirm cluster access
+        run: kubectl cluster-info
+
+      - name: Apply namespace and workload manifests
+        run: |
+          kubectl apply -f k8s/namespace.yaml
+          kubectl apply -f k8s/service.yaml
+          kubectl apply -f k8s/ingress.yaml
+
+      - name: Update application image
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag }}
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:${IMAGE_TAG}"
+          kubectl -n "${K8S_NAMESPACE:-wisecow}" apply -f k8s/deployment.yaml
+          kubectl -n "${K8S_NAMESPACE:-wisecow}" set image deployment/wisecow wisecow="$IMAGE"
+          kubectl -n "${K8S_NAMESPACE:-wisecow}" rollout status deployment/wisecow --timeout=180s
