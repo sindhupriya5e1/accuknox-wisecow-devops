@@ -3,5 +3,4 @@
 *.crt
 .env
 .env.*
-! .env.example
 .DS_Store
