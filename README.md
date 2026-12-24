@@ -138,4 +138,4 @@ The Wisecow shell application is based on [nyrahul/wisecow](https://github.com/n
 
 ## License
 
-Deployment configuration in this repository is provided under the MIT License. The upstream Wisecow application remains subject to its original license.
+This repository includes the Apache License 2.0 from the upstream Wisecow project. The application source is based on [nyrahul/wisecow](https://github.com/nyrahul/wisecow); retain the license and attribution when redistributing or modifying it.
