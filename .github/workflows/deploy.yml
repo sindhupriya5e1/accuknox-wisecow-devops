@@ -4,10 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       image_tag:
-        description: "GHCR image tag to deploy (for example latest or sha-<commit>)"
+        description: "GHCR image tag to deploy (for example latest or sha-<full-commit-sha>)"
         required: true
         default: latest
         type: string
+  workflow_run:
+    workflows: ["Build and publish Wisecow image"]
+    types: [completed]
 
 permissions:
   contents: read
@@ -16,16 +19,22 @@ permissions:
 jobs:
   deploy:
     name: Deploy to connected Kubernetes cluster
-    # Register a self-hosted runner with these labels and grant it kubectl access.
+    # Automatic deploys are opt-in: set ENABLE_K8S_DEPLOY=true and register a runner
+    # with labels self-hosted, linux, x64, k8s. Manual dispatch always attempts deployment.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && vars.ENABLE_K8S_DEPLOY == 'true')
     runs-on: [self-hosted, linux, x64, k8s]
     steps:
-      - name: Checkout manifests
+      - name: Checkout source used for the image
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
 
       - name: Confirm cluster access
         run: kubectl cluster-info
 
-      - name: Apply namespace and workload manifests
+      - name: Apply namespace, service and ingress
         run: |
           kubectl apply -f k8s/namespace.yaml
           kubectl apply -f k8s/service.yaml
@@ -33,10 +42,18 @@ jobs:
 
       - name: Update application image
         env:
-          IMAGE_TAG: ${{ inputs.image_tag }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_IMAGE_TAG: ${{ inputs.image_tag }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          K8S_NAMESPACE: ${{ vars.K8S_NAMESPACE || 'wisecow' }}
         run: |
           set -euo pipefail
-          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:${IMAGE_TAG}"
-          kubectl -n "${K8S_NAMESPACE:-wisecow}" apply -f k8s/deployment.yaml
-          kubectl -n "${K8S_NAMESPACE:-wisecow}" set image deployment/wisecow wisecow="$IMAGE"
-          kubectl -n "${K8S_NAMESPACE:-wisecow}" rollout status deployment/wisecow --timeout=180s
+          if [ "$EVENT_NAME" = "workflow_run" ]; then
+            IMAGE_TAG="sha-$SOURCE_SHA"
+          else
+            IMAGE_TAG="$INPUT_IMAGE_TAG"
+          fi
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:$IMAGE_TAG"
+          kubectl -n "$K8S_NAMESPACE" apply -f k8s/deployment.yaml
+          kubectl -n "$K8S_NAMESPACE" set image deployment/wisecow wisecow="$IMAGE"
+          kubectl -n "$K8S_NAMESPACE" rollout status deployment/wisecow --timeout=180s
