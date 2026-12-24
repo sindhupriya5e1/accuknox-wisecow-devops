@@ -107,13 +107,11 @@ For fully automatic deployment, configure a secured self-hosted runner with pers
 ## 6. Useful verification commands
 
 ```bash
-kubectl -n wisecow get deploy, pods, svc, ingress
+kubectl -n wisecow get deploy,pods,svc,ingress
 kubectl -n wisecow describe deployment wisecow
 kubectl -n wisecow logs deployment/wisecow
 kubectl -n wisecow rollout status deployment/wisecow
 ```
-
-Correct the first command to `kubectl -n wisecow get deploy,pods,svc,ingress` (no space after the comma).
 
 ## Assessment evidence checklist
 
