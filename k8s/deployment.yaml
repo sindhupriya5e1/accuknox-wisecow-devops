@@ -18,7 +18,7 @@ spec:
       securityContext:
         runAsNonRoot: true
         runAsUser: 100
-        runAsGroup: 101
+        runAsGroup: 100
       containers:
         - name: wisecow
           image: ghcr.io/sindhupriya5e1/accuknox-wisecow-devops:latest
