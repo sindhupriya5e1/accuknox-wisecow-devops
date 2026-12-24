@@ -98,11 +98,11 @@ The workflow validates shell syntax and builds the image. GitHub-hosted runners 
 
 ## 5. Continuous deployment (optional self-hosted runner)
 
-The `deploy.yml` workflow is a manual deployment workflow for a self-hosted GitHub Actions runner labelled `self-hosted`, `linux`, `x64`, `k8s`. Install and configure kubectl on that runner and grant it access to the target cluster. Set repository variable `K8S_NAMESPACE` if using a namespace other than `wisecow`.
+The `deploy.yml` workflow supports both manual deployment and opt-in automatic deployment after a successful image build. It requires a secured self-hosted GitHub Actions runner labelled `self-hosted`, `linux`, `x64`, `k8s`. Install and configure kubectl on that runner and grant it access to the target cluster.
 
-Run it from **Actions → Deploy to Kubernetes → Run workflow**. It deploys the selected GHCR image tag. Do not expose a laptop Kubernetes API to the public internet merely to make hosted CI deploy to it.
+For automatic deployment, add repository variable `ENABLE_K8S_DEPLOY=true`. The workflow then deploys the exact commit-SHA image after the image build succeeds. Optionally set repository variable `K8S_NAMESPACE` if using a namespace other than `wisecow`. For manual deployment, use **Actions → Deploy to Kubernetes → Run workflow** and provide an image tag.
 
-For fully automatic deployment, configure a secured self-hosted runner with persistent cluster access and adapt the workflow trigger after validating the runner.
+A GitHub-hosted runner cannot access a Kubernetes cluster that exists only on your laptop. Do not expose a laptop Kubernetes API to the public internet merely to make hosted CI deploy to it.
 
 ## 6. Useful verification commands
 
