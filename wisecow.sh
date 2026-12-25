@@ -9,19 +9,15 @@ command -v nc >/dev/null 2>&1 || { echo "netcat is required" >&2; exit 1; }
 
 echo "Wisecow listening on port ${SRVPORT}"
 
+# One HTTP response per connection. Keep request parsing out of the
+# response pipeline so netcat can reliably send the body and close.
 while true; do
+  message="$(fortune | cowsay)"
   {
-    IFS= read -r request || true
-    while IFS= read -r header; do
-      header="${header%$'\r'}"
-      [[ -z "$header" ]] && break
-    done
-
-    message="$(fortune | cowsay)"
     printf 'HTTP/1.1 200 OK\r\n'
     printf 'Content-Type: text/plain; charset=utf-8\r\n'
     printf 'Connection: close\r\n'
-    printf 'Content-Length: %s\r\n\r\n' "${#message}"
+    printf 'Content-Length: %s\r\n\r\n' "$(printf '%s' "$message" | wc -c)"
     printf '%s' "$message"
   } | nc -l -p "$SRVPORT" -q 1
   sleep 0.1
