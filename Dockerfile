@@ -1,14 +1,14 @@
 FROM debian:bookworm-slim
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends bash cowsay fortune-mod netcat-openbsd ca-certificates \
+    && apt-get install -y --no-install-recommends bash cowsay fortune-mod fortunes-min netcat-openbsd socat ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 10001 wisecow \
     && useradd --system --uid 10001 --gid 10001 --create-home --home-dir /app wisecow
 
 WORKDIR /app
 COPY --chown=10001:10001 wisecow.sh /app/wisecow.sh
-RUN chmod 0555 /app/wisecow.sh
+RUN sed -i 's/\r$//' /app/wisecow.sh && chmod 0555 /app/wisecow.sh
 
 ENV PATH="/usr/games:${PATH}" \
     SRVPORT=4499
