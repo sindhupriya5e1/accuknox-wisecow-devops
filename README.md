@@ -1,49 +1,71 @@
 # Wisecow on Kubernetes — AccuKnox DevOps Practical Assessment
 
-Containerize the Wisecow Bash application, deploy it to Kubernetes, publish its Docker image with GitHub Actions to GHCR, and expose it through an NGINX Ingress with TLS for local testing.
+A Bash-based Wisecow application packaged as a Docker image, validated and published to GitHub Container Registry (GHCR) with GitHub Actions, and deployed to Kubernetes behind an NGINX Ingress. The repository includes local HTTP and self-signed HTTPS test instructions.
 
-> CI/CD success and local browser validation are separate. This README marks only checks already verified; complete the remaining HTTP/HTTPS tests and capture genuine screenshots on your own machine.
+> **Verification note:** GitHub workflow success does not by itself prove that the application is reachable from a browser on a developer's laptop. This README separates verified CI/cluster results from the remaining local browser and TLS checks.
 
-## Features
+## Project features
 
-- Docker image with non-root UID/GID 10001.
-- Kubernetes Deployment (2 replicas), ClusterIP Service, readiness/liveness probes, and resource requests/limits.
-- NGINX Ingress for `wisecow.local`.
-- GitHub Actions shell validation, Docker build, HTTP smoke test, and GHCR publishing (`latest` and `sha-<commit>`).
-- Optional manual/automatic Kubernetes deployment workflow on a connected self-hosted runner.
-- Local self-signed TLS instructions (testing only; not production trust).
+- Dockerized Wisecow HTTP application listening on port `4499`.
+- Non-root container user (UID/GID `10001`).
+- Kubernetes Deployment with two replicas, TCP readiness/liveness probes, and CPU/memory requests and limits.
+- ClusterIP Service and NGINX Ingress for `wisecow.local`.
+- GitHub Actions shell validation, Docker build, HTTP smoke test, and GHCR image publishing.
+- Optional deployment workflow for a connected Windows self-hosted GitHub Actions runner.
+- Local self-signed TLS certificate procedure for demonstration only.
 
 ## Architecture
 
 ```text
-Git push -> GitHub Actions (validate/build/smoke test)
-         -> GHCR image (latest + sha tag)
-         -> Kubernetes Deployment (2 pods)
-         -> ClusterIP Service :4499
-         -> NGINX Ingress (wisecow.local) -> HTTP :80 / HTTPS :443
+Push to main
+    |
+    v
+GitHub Actions: shell validation -> Docker build -> HTTP smoke test
+    |
+    v
+GHCR: latest and sha-<commit> image tags
+    |
+    v
+Kubernetes Deployment (2 Wisecow pods)
+    |
+    v
+ClusterIP Service :4499
+    |
+    v
+NGINX Ingress: wisecow.local
+    |                         |
+ HTTP :80                 HTTPS :443
+                         (wisecow-tls Secret)
 ```
 
-## Repository layout
+## Repository structure
 
-| Path | Purpose |
+| File/folder | Purpose |
 |---|---|
-| `Dockerfile`, `wisecow.sh` | Containerized Wisecow HTTP application |
-| `k8s/namespace.yaml` | Namespace |
-| `k8s/deployment.yaml` | Two replicas, security context, probes, resources |
-| `k8s/service.yaml` | ClusterIP service on port 4499 |
-| `k8s/ingress.yaml` | NGINX Ingress and TLS secret reference |
-| `scripts/deploy-local.sh` | Deploy helper for standalone kubectl |
-| `scripts/create-self-signed-tls.sh` | Bash/OpenSSL TLS helper |
-| `.github/workflows/build-and-push.yml` | CI validation, image build, smoke test, GHCR push |
-| `.github/workflows/deploy.yml` | Optional Kubernetes deployment workflow |
+| `Dockerfile` | Builds the non-root Wisecow container image |
+| `wisecow.sh` | Serves a fortune/cowsay response over HTTP |
+| `k8s/namespace.yaml` | Creates namespace `wisecow` |
+| `k8s/deployment.yaml` | Runs two application replicas with probes and resource limits |
+| `k8s/service.yaml` | Exposes port `4499` internally |
+| `k8s/ingress.yaml` | Routes `wisecow.local` through NGINX and references TLS Secret `wisecow-tls` |
+| `scripts/deploy-local.sh` | Deploys using a configured standalone `kubectl` |
+| `scripts/create-self-signed-tls.sh` | Creates a local certificate and TLS Secret using OpenSSL and standalone `kubectl` |
+| `.github/workflows/build-and-push.yml` | CI validation, image build, smoke test, and GHCR publishing |
+| `.github/workflows/deploy.yml` | Optional deployment to a cluster accessible by a self-hosted runner |
 
-## Requirements
+## Prerequisites
 
-Docker Desktop, Minikube, Git, and a GitHub account. The commands below use Windows PowerShell/Command Prompt and `minikube kubectl --`, so a separate kubectl installation is not required for local cluster operations.
+- Docker Desktop on Windows.
+- Minikube configured with the Docker driver.
+- Git.
+- GitHub access to this repository.
+- OpenSSL (only for generating the local self-signed certificate; Git Bash commonly provides it).
 
-## 1. Run with Docker
+The local Kubernetes commands below use `minikube kubectl --`; you do not need to install a separate `kubectl` executable for these steps.
 
-From the repository root:
+## 1. Build and run with Docker
+
+Run from the repository root:
 
 ```bash
 docker build -t wisecow:local .
@@ -51,34 +73,50 @@ docker run --rm -d --name wisecow -p 4499:4499 wisecow:local
 docker logs wisecow
 ```
 
-Open http://localhost:4499. Stop it with `docker stop wisecow`.
+Open [http://localhost:4499](http://localhost:4499). Stop the container with:
 
-The image runs as UID/GID 10001. The Dockerfile normalizes the script line endings to avoid Windows CRLF startup errors.
+```bash
+docker stop wisecow
+```
 
-## 2. CI and GHCR publishing
+The Dockerfile installs the application dependencies, normalizes Windows CRLF line endings in the shell script, and runs the application as UID/GID `10001`.
 
-Open **GitHub → Actions → Build and publish Wisecow image**. On pushes to `main`, the workflow:
-1. Runs `bash -n wisecow.sh`.
+## 2. Continuous integration and GHCR publishing
+
+Open **GitHub → Actions → Build and publish Wisecow image**. On a push to `main`, the workflow:
+
+1. Checks the Bash syntax using `bash -n wisecow.sh`.
 2. Builds the Docker image.
-3. Starts the container and checks for a non-empty HTTP response.
+3. Starts a test container and retries an HTTP request until it receives a non-empty response or times out.
 4. Publishes `latest` and `sha-<full-commit-sha>` tags to `ghcr.io`.
 
-It uses the repository-provided `GITHUB_TOKEN`; no Docker Hub password is required. For unauthenticated cluster pulls, make the GHCR package public; otherwise configure an imagePullSecret.
+The workflow authenticates to GHCR using the repository's `GITHUB_TOKEN` and `packages: write` permission. For a Kubernetes cluster to pull the image without credentials, the GHCR package must be public. If it is private, configure an imagePullSecret in the target namespace.
 
-**Verified on 25 December 2026:** shell validation, Docker build, CI HTTP smoke test, GHCR publishing, and the Kubernetes deployment workflow passed. The deployment workflow ran on the configured self-hosted Windows runner. See [Actions](https://github.com/sindhupriya5e1/accuknox-wisecow-devops/actions).
+**Verified on 25 December 2026:** shell validation, Docker build, CI HTTP smoke test, GHCR publishing, and the configured Kubernetes deployment workflow passed. The deployment workflow uses the self-hosted Windows runner described below.
+
+- [Repository](https://github.com/sindhupriya5e1/accuknox-wisecow-devops)
+- [GitHub Actions runs](https://github.com/sindhupriya5e1/accuknox-wisecow-devops/actions)
+- [GHCR package](https://github.com/sindhupriya5e1/accuknox-wisecow-devops/pkgs/container/accuknox-wisecow-devops)
 
 ## 3. Deploy to Minikube on Windows
 
-Start Minikube and enable Ingress:
+Open Command Prompt or PowerShell in the cloned repository folder.
+
+Start Minikube and check the node:
 
 ```powershell
 minikube start --driver=docker
 minikube status
 minikube kubectl -- get nodes
+```
+
+Enable the NGINX Ingress addon:
+
+```powershell
 minikube addons enable ingress
 ```
 
-Apply the manifests:
+Apply the manifests and wait for the rollout:
 
 ```powershell
 minikube kubectl -- apply -f k8s/namespace.yaml
@@ -89,9 +127,15 @@ minikube kubectl -- -n wisecow rollout status deployment/wisecow
 minikube kubectl -- -n wisecow get pods,svc,ingress
 ```
 
-Expected: two pods with `1/1 Running`, service `wisecow` on `4499/TCP`, and Ingress host `wisecow.local`.
+Expected resources:
 
-### If using a local image instead of GHCR
+- Two Wisecow pods, each `1/1 Running`.
+- Service `wisecow` with port `4499/TCP`.
+- Ingress `wisecow` with host `wisecow.local`.
+
+### If you want to use a locally built image
+
+Build the image inside Minikube:
 
 ```powershell
 minikube image build -t wisecow:local .
@@ -99,38 +143,52 @@ minikube kubectl -- -n wisecow set image deployment/wisecow wisecow=wisecow:loca
 minikube kubectl -- -n wisecow edit deployment wisecow
 ```
 
-In the editor, change the container's `imagePullPolicy: Always` to `IfNotPresent`, save, and exit. Use `Always` for the GHCR image.
+In the editor, change the Wisecow container's `imagePullPolicy: Always` to `imagePullPolicy: IfNotPresent`, then save and exit. This is required so Kubernetes uses the image already loaded in Minikube rather than trying to pull it from a registry. Keep `Always` when using the GHCR image.
 
-### Test the Service directly
+### Test the Service without Ingress
+
+In a terminal, run:
 
 ```powershell
 minikube kubectl -- -n wisecow port-forward svc/wisecow 4499:4499
 ```
 
-Keep the terminal open and browse to http://localhost:4499.
+Keep this terminal open and visit [http://localhost:4499](http://localhost:4499) in your browser. Press `Ctrl+C` in the terminal to stop port-forwarding.
 
-## 4. Test the Ingress hostname
+## 4. Configure the Windows hosts file and test HTTP Ingress
 
-Get the current Ingress address:
+First check the current Ingress address:
 
 ```powershell
 minikube kubectl -- -n wisecow get ingress
 ```
 
-The local cluster previously reported `192.168.49.2`. Use the address currently shown by your cluster. Open **Notepad as Administrator**, open `C:\\Windows\\System32\\drivers\\etc\\hosts` (select **All Files**), and add this line if the current address is still `192.168.49.2`:
+The current local Minikube output previously showed `192.168.49.2`. **Use the address shown by your own current command** if it differs.
+
+1. Search for Notepad in the Windows Start menu.
+2. Right-click Notepad and select **Run as administrator**.
+3. In Notepad, choose **File → Open**.
+4. Browse to `C:\Windows\System32\drivers\etc\hosts`. In the file picker, change the file type from **Text Documents** to **All Files**.
+5. Add one line at the bottom, replacing the IP if your Ingress address is different:
 
 ```text
 192.168.49.2 wisecow.local
 ```
 
-Save. In an Administrator Command Prompt:
+6. Save with `Ctrl+S`.
+
+Open **Command Prompt as Administrator** and run:
 
 ```cmd
 ipconfig /flushdns
 ping wisecow.local
 ```
 
-Then browse to http://wisecow.local. If it fails, inspect:
+The ping output should resolve the name to the Ingress IP. ICMP ping replies are not required; the important part is that the hostname resolves to the correct IP.
+
+Now open [http://wisecow.local](http://wisecow.local).
+
+If the page does not load, inspect the controller, Ingress, and Service endpoints:
 
 ```powershell
 minikube kubectl -- -n ingress-nginx get pods,svc
@@ -138,13 +196,15 @@ minikube kubectl -- -n wisecow describe ingress wisecow
 minikube kubectl -- -n wisecow get endpoints wisecow
 ```
 
-If Minikube explicitly asks for a tunnel, run `minikube tunnel` in a separate elevated terminal and follow the address it reports.
+Minikube may print additional access instructions after enabling Ingress. If it specifically asks you to run `minikube tunnel`, open a separate Administrator terminal, run that command, and keep it open while testing.
 
-## 5. Configure HTTPS (local demonstration)
+## 5. Configure HTTPS for local testing
 
-The Ingress expects a TLS secret named `wisecow-tls` in namespace `wisecow`. A self-signed certificate is only for local testing and causes a browser trust warning.
+The Ingress manifest references a TLS Secret named `wisecow-tls` in namespace `wisecow`. Generate a self-signed certificate for local demonstration only. Browsers will show a certificate warning because it is not issued by a publicly trusted certificate authority.
 
-If OpenSSL is available in Git Bash, run from the repository root:
+### Generate the certificate
+
+Open **Git Bash** in the repository root and run:
 
 ```bash
 mkdir -p .tls
@@ -154,7 +214,9 @@ openssl req -x509 -nodes -days 30 -newkey rsa:2048 \
   -addext "subjectAltName=DNS:wisecow.local"
 ```
 
-Then, from PowerShell in the repository root, create/update the secret and re-apply Ingress:
+### Create the Kubernetes TLS Secret
+
+Return to **PowerShell** in the repository root and run:
 
 ```powershell
 minikube kubectl -- -n wisecow create secret tls wisecow-tls --cert=.tls/tls.crt --key=.tls/tls.key --dry-run=client -o yaml | minikube kubectl -- apply -f -
@@ -162,19 +224,24 @@ minikube kubectl -- apply -f k8s/ingress.yaml
 minikube kubectl -- -n wisecow get secret wisecow-tls
 ```
 
-Open https://wisecow.local. A self-signed certificate warning is expected. Production deployments should use a trusted certificate (for example, cert-manager with Let's Encrypt) and a domain you control.
+The Secret should appear in namespace `wisecow`. Now open [https://wisecow.local](https://wisecow.local). For this self-signed local certificate, use the browser's advanced option to proceed only if you understand and accept the local testing warning.
 
-**Never commit** `.tls/tls.key`, `.tls/tls.crt`, Kubernetes Secret manifests containing private keys, or credentials.
+For production, use a trusted certificate (for example, cert-manager with Let's Encrypt) and a domain you control. Do not use this self-signed certificate as a production trust solution.
 
-## 6. Optional Kubernetes continuous deployment
+**Security:** Never commit `.tls/tls.key`, `.tls/tls.crt`, private keys, credentials, or a Secret manifest containing decoded key material. The repository's `.gitignore` excludes generated `.tls` files.
+
+## 6. Optional Kubernetes deployment workflow
 
 The **Deploy to Kubernetes** workflow supports:
-- Manual run from **Actions → Deploy to Kubernetes → Run workflow**, with an image tag.
-- Automatic deployment after a successful push build when repository variable `ENABLE_K8S_DEPLOY=true`.
 
-The workflow uses a self-hosted runner labelled `self-hosted`, `windows`, `x64`, and `k8s`. That runner needs kubectl installed and configured for the target cluster. It applies manifests, updates the image, and waits for rollout completion. GitHub-hosted runners cannot access a Kubernetes cluster that exists only on your laptop. Do not expose your laptop's Kubernetes API publicly to enable this.
+- Manual deployment from **Actions → Deploy to Kubernetes → Run workflow**, with an image tag input.
+- Automatic deployment after a successful push build on `main`, only when repository variable `ENABLE_K8S_DEPLOY` is set to `true`.
 
-## 7. Troubleshooting
+It runs on a self-hosted runner with labels `self-hosted`, `windows`, `x64`, and `k8s`. That runner must have `kubectl` installed and its current kubeconfig must point to the intended Kubernetes cluster. The workflow applies the manifests, updates the Deployment image, and waits for rollout completion.
+
+A self-hosted runner can access only clusters reachable from the machine/network where it runs. A GitHub-hosted runner cannot reach a Minikube cluster that exists only on your laptop. Do not expose your laptop's Kubernetes API publicly just to make this workflow work.
+
+## 7. Useful troubleshooting commands
 
 ```powershell
 minikube status
@@ -184,29 +251,35 @@ minikube kubectl -- -n wisecow describe deployment wisecow
 minikube kubectl -- -n wisecow logs deployment/wisecow
 minikube kubectl -- -n wisecow get endpoints wisecow
 minikube kubectl -- -n ingress-nginx get pods,svc
+minikube image ls
 ```
 
-- **ImagePullBackOff:** check GHCR visibility, image name/tag, or imagePullSecret.
-- **Local image fails to start:** use `IfNotPresent` and confirm it exists with `minikube image ls`.
-- **Hostname does not resolve:** check the hosts file entry against the current Ingress address; flush DNS in an Administrator terminal.
-- **Ingress 404/502:** check controller pods, Ingress events, Service selector, and Service endpoints.
-- **TLS secret missing:** verify `wisecow-tls` exists in namespace `wisecow` and certificate/key paths are correct.
-- **Elevation required:** run Command Prompt or Notepad as Administrator.
+- **ImagePullBackOff:** verify the image name/tag and GHCR package visibility. For a private package, configure an imagePullSecret.
+- **Local image pull failure:** verify the image exists in Minikube and set `imagePullPolicy: IfNotPresent` for that local image.
+- **Hostname does not resolve:** verify the hosts file line and IP address; run `ipconfig /flushdns` in an Administrator Command Prompt.
+- **Ingress returns 404/502:** check Ingress controller pods, Ingress events, Service selector, and Service endpoints.
+- **HTTPS has no certificate:** check that Secret `wisecow-tls` exists in namespace `wisecow` and that the certificate includes the `wisecow.local` DNS Subject Alternative Name.
+- **Windows reports elevation required:** run Notepad or Command Prompt as Administrator.
 
 ## 8. Assessment evidence checklist
 
-- [x] GitHub Actions shell validation and Docker image build.
-- [x] CI HTTP smoke test.
-- [x] GHCR image publishing.
-- [x] Kubernetes deployment workflow passed on configured self-hosted runner.
-- [x] Local Minikube: two Wisecow pods `1/1 Running`.
-- [x] Local Service and Ingress resources created.
-- [ ] Hostname resolves and application opens at http://wisecow.local.
-- [ ] TLS secret created and application tested at https://wisecow.local.
-- [ ] Capture genuine screenshots of Actions, GHCR package, pods/services/Ingress, and HTTP/HTTPS browser tests; store them in `screenshots/`.
+The following items reflect the latest evidence available for this repository and local cluster:
 
-Tick the remaining items only after testing them on your machine. Screenshots must be genuine evidence from your own environment; do not use mock images.
+- [x] GitHub Actions shell validation and Docker image build passed.
+- [x] CI HTTP smoke test passed.
+- [x] GHCR image publishing passed.
+- [x] Kubernetes deployment workflow passed on the configured self-hosted runner.
+- [x] Local Minikube showed two Wisecow pods as `1/1 Running`.
+- [x] Local Wisecow Service and Ingress resources were created.
+- [ ] Windows hosts file updated and `wisecow.local` resolves to the current Ingress IP.
+- [ ] Application opened successfully at `http://wisecow.local`.
+- [ ] TLS Secret created and application tested at `https://wisecow.local`.
+- [ ] Genuine screenshots captured for GitHub Actions, GHCR package, Kubernetes pods/services/Ingress, and HTTP/HTTPS browser tests.
+
+Only mark the remaining items complete after performing the tests on the actual machine. Save genuine screenshots in a `screenshots/` directory if required by the assessment. Do not use fabricated screenshots or claim a local test passed without running it.
 
 ## Upstream attribution and license
 
-The application is based on [nyrahul/wisecow](https://github.com/nyrahul/wisecow). This repository adds containerization, Kubernetes manifests, CI/CD, and Ingress/TLS setup. Retain upstream notices when redistributing or modifying the source. See [LICENSE](LICENSE) (Apache License 2.0).
+The original Wisecow application is based on [nyrahul/wisecow](https://github.com/nyrahul/wisecow). This repository adds containerization, Kubernetes deployment resources, CI/CD automation, and local Ingress/TLS instructions. Retain the upstream attribution and license notices when redistributing or modifying the source.
+
+See [LICENSE](LICENSE) for the Apache License 2.0.
